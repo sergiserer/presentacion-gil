@@ -81,28 +81,12 @@
      ===================================================================== -->
 <script>
 const DATOS = {
-  equipo: "Máquina de pruebas · 2 núcleos",   // cambiar a "AMD Ryzen 5 5600X · 6 núcleos / 12 hilos"
-  velocidad: {                                 // segundos contando primos < 1 500 000
-    hilos:   [1, 2],
-    conGil:  [2.49, 3.13],
-    sinGil:  [3.09, 1.64]
-  },
-  latencia: [                                  // retraso mediano (ms) de un hilo que duerme 1 ms
-    { caso: "Nadie calculando",         conGil: 0.12, sinGil: 0.12 },
-    { caso: "1 hilo calculando · 5 ms", conGil: 5.30, sinGil: 0.12 },
-    { caso: "1 hilo calculando · 50 ms", conGil: 50.31, sinGil: 0.12 }
-  ],
-  carrera: { esperado: 1000000, conGil: 1000000, sinGil: 405829 },
-  extensionC: {                                // segundos: 32 bloques zlib vs contar primos en Python puro
-    hilos:  [1, 2],
-    zlibConGil: [0.60, 0.38], zlibSinGil: [0.64, 0.39],
-    pyConGil:   [0.28, 0.42], pySinGil:   [0.36, 0.19]
-  },
-  unHilo: [                                    // coste con 1 hilo (mediana, s)
-    { prueba: "Funciones",    conGil: 0.0669, sinGil: 0.0681 },
-    { prueba: "Listas",       conGil: 0.2106, sinGil: 0.2897 },
-    { prueba: "Diccionarios", conGil: 0.0573, sinGil: 0.0766 }
-  ]
+  equipo: "AMD Ryzen 5 5600X · 6 núcleos / 12 hilos · CPython 3.14.10",
+  velocidad: {"hilos": [1, 2, 4, 6, 8, 12], "conGil": [3.167, 3.21, 3.229, 3.21, 3.212, 3.219], "sinGil": [3.22, 1.68, 0.825, 0.633, 0.562, 0.501]},
+  latencia: [{"caso": "Nadie calculando", "conGil": 0.52, "sinGil": 0.52}, {"caso": "1 hilo calculando · 5 ms", "conGil": 14.56, "sinGil": 0.53}, {"caso": "1 hilo calculando · 50 ms", "conGil": 61.56, "sinGil": 0.52}],
+  carrera: {"esperado": 1000000, "conGil": 1000000, "sinGil": 250368},
+  extensionC: {"hilos": [1, 2, 4, 6, 12], "zlibConGil": [1.011, 0.519, 0.264, 0.187, 0.126], "zlibSinGil": [1.016, 0.523, 0.261, 0.186, 0.119], "pyConGil": [0.483, 0.49, 0.492, 0.493, 0.495], "pySinGil": [0.491, 0.263, 0.128, 0.093, 0.075]},
+  unHilo: [{"prueba": "Funciones", "conGil": 0.0955, "sinGil": 0.0975}, {"prueba": "Listas", "conGil": 0.3672, "sinGil": 0.3937}, {"prueba": "Diccionarios", "conGil": 0.0705, "sinGil": 0.0784}]
 };
 </script>
 
@@ -271,22 +255,22 @@ const DATOS = {
 <!-- 8b. Demo coste un hilo -->
 <section class="slide">
   <h2><span class="num">09</span>Demo · El precio con un solo hilo</h2>
-  <p class="muted" style="margin-bottom:2vh">Mismo código, sin hilos. ¿Cuánto cuesta quitar el GIL? (mediana de 8 ejecuciones)</p>
+  <p class="muted" style="margin-bottom:2vh">Mismo código, sin hilos. ¿Cuánto cuesta quitar el GIL? (mediana de 6 rondas alternando intérpretes)</p>
   <div id="costeBarras"></div>
   <div class="grid g2" style="margin-top:3vh">
     <div class="card"><h3>Funciones: casi gratis</h3><p>Sin listas ni diccionarios no hay cerrojos ni lecturas atómicas.</p></div>
-    <div class="card"><h3>Listas y dicts: +34–38 %</h3><p>Cada acceso usa la lectura atómica y el mutex del objeto. Media oficial: 1–8 %.</p></div>
+    <div class="card"><h3>Listas y dicts: +7–11 %</h3><p>Cada acceso usa la lectura atómica y el mutex del objeto. Dentro del objetivo de la PEP 779 (≤ 10–15 %).</p></div>
   </div>
 </section>
 
 <!-- 8c. Demo extensiones C -->
 <section class="slide">
   <h2><span class="num">10</span>Demo · Código en C que suelta el GIL</h2>
-  <p class="muted" style="margin-bottom:1vh">Comprimir con <code>zlib</code> (C, llama a <code>Py_BEGIN_ALLOW_THREADS</code>) frente a contar primos en Python puro. Velocidad de 2 hilos respecto a 1.</p>
+  <p class="muted" style="margin-bottom:1vh">Comprimir con <code>zlib</code> (C, llama a <code>Py_BEGIN_ALLOW_THREADS</code>) frente a contar primos en Python puro. Velocidad de 12 hilos respecto a 1.</p>
   <div class="grid g2" style="align-items:center">
     <svg id="grafExt" viewBox="0 0 520 300"></svg>
     <div>
-      <div class="card"><h3>Con GIL</h3><p><b>zlib escala</b>: mientras comprime no ejecuta bytecode y suelta el GIL. <b class="gil">Python puro no</b>: con 2 hilos va incluso más lento.</p></div>
+      <div class="card"><h3>Con GIL</h3><p><b>zlib escala</b>: mientras comprime no ejecuta bytecode y suelta el GIL. <b class="gil">Python puro no</b>: con 12 hilos tarda lo mismo que con 1.</p></div>
       <div class="card" style="margin-top:1.5vh"><h3>Sin GIL</h3><p>Escalan los dos. Por eso NumPy o Pillow ya aprovechaban varios núcleos antes de la PEP 703.</p></div>
     </div>
   </div>
@@ -297,7 +281,7 @@ const DATOS = {
   <h2><span class="num">11</span>Demo · Latencia</h2>
   <p class="muted" style="margin-bottom:2vh">Un hilo duerme 1 ms mientras otro calcula. ¿Cuánto tarda en volver?</p>
   <div id="latBarras"></div>
-  <p style="margin-top:3vh">Con GIL el retraso <b class="gil">= switch interval</b>. Sin GIL, siempre <b class="ft">0,12 ms</b>.</p>
+  <p style="margin-top:3vh">Con GIL el hilo espera al <b class="gil">switch interval</b> (en Windows el temporizador lo redondea a ~15 ms). Sin GIL, siempre <b class="ft">~0,5 ms</b>.</p>
 </section>
 
 <!-- 10. Demo carrera -->
