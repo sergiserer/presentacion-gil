@@ -276,29 +276,26 @@ const DATOS = {
 
 <!-- 10. Demo carrera -->
 <section class="slide">
-  <h2><span class="num">12</span>Demo · <code>contador += 1</code></h2>
+  <h2><span class="num">12</span>Ahora la sincronización es tuya</h2>
+  <p class="muted" style="margin-bottom:3vh">4 hilos suman 1 a un contador compartido 250 000 veces cada uno. Se esperan <b style="color:var(--text)">1.000.000</b>.</p>
   <div class="grid g2">
-    <div>
-      <div class="fila">
-        <button id="cGil" class="on-gil">Con GIL</button>
-        <button id="cFt">Sin GIL</button>
-        <button id="cRun">▶ Ejecutar</button>
-      </div>
-      <p class="muted">4 hilos × 250 incrementos (simulación paso a paso)</p>
-      <div id="cHilos" style="margin-top:2vh"></div>
-      <p style="margin-top:2vh">Contador: <span class="grande mono" id="cValor">0</span> <span class="muted">/ 1000</span></p>
-      <p id="cPerdidos" class="muted"></p>
+    <div class="card" style="border-color:var(--gil)">
+      <h3 class="gil">✗ Sin cerrojo</h3>
+      <pre style="margin-top:1.5vh">for _ in range(250_000):
+    contador += 1</pre>
+      <p style="margin-top:2vh"><b>Con GIL:</b> <span class="mono" style="color:var(--warn)" id="realGil"></span><br><span class="muted">Sale bien… por suerte. El GIL puede cambiar de hilo en mitad de la sección crítica: no está garantizado.</span></p>
+      <p style="margin-top:1.5vh"><b>Sin GIL:</b> <span class="mono gil" id="realFt"></span><br><span class="muted">Falla siempre: los núcleos leen y escriben a la vez.</span></p>
     </div>
-    <div class="card">
-      <h3>Medido de verdad</h3>
-      <p style="margin-top:1vh">4 hilos × 250 000 incrementos</p>
-      <p style="margin-top:2vh">Con GIL: <b class="gil mono" id="realGil"></b></p>
-      <p>Sin GIL: <b class="ft mono" id="realFt"></b></p>
-      <p style="margin-top:2vh">El código es incorrecto en los dos casos. El GIL solo lo <b>escondía</b>.</p>
-      <pre style="margin-top:2vh">with lock:
-    contador += 1   <span class="ok"># correcto</span></pre>
+    <div class="card" style="border-color:var(--ok)">
+      <h3 class="ok">✓ Con exclusión mutua</h3>
+      <pre style="margin-top:1.5vh">lock = threading.Lock()
+for _ in range(250_000):
+    with lock:
+        contador += 1</pre>
+      <p style="margin-top:2vh"><b>Con y sin GIL:</b> <span class="mono ok" id="realLock"></span><br><span class="muted">Correcto siempre. Es lo que se hace en Java, en C… y ahora también en Python.</span></p>
     </div>
   </div>
+  <p style="margin-top:3vh">El GIL nunca protegió <b>tu</b> código: protegía el intérprete. Sin GIL, el error que ya estaba se hace visible.</p>
 </section>
 
 <!-- 11. Conclusión -->
@@ -499,55 +496,10 @@ reiniciar();
 
 // ------------------------------------------------------------ carrera
 (function () {
-  let gil = true, corriendo = false;
-  const H = 4, INC = 250;
-  const r = DATOS.carrera;
-  document.getElementById("realGil").textContent = r.conGil.toLocaleString("es-ES") + " / " + r.esperado.toLocaleString("es-ES");
-  document.getElementById("realFt").textContent = r.sinGil.toLocaleString("es-ES") + " / " + r.esperado.toLocaleString("es-ES") +
-    "  (" + Math.round((1 - r.sinGil / r.esperado) * 100) + " % perdidos)";
-  const hil = document.getElementById("cHilos");
-  hil.innerHTML = [...Array(H)].map((_, i) =>
-    `<div class="carril"><span class="mono">Hilo ${i + 1}</span><div class="barra"><div id="ch${i}" style="background:${colores[i]}"></div></div><span class="estado" id="cs${i}"></span></div>`).join("");
-  function modo(g) {
-    gil = g;
-    document.getElementById("cGil").className = g ? "on-gil" : "";
-    document.getElementById("cFt").className = g ? "" : "on-ft";
-  }
-  document.getElementById("cGil").onclick = () => modo(true);
-  document.getElementById("cFt").onclick = () => modo(false);
-  document.getElementById("cRun").onclick = () => {
-    if (corriendo) return;
-    corriendo = true;
-    let contador = 0;
-    const hechos = Array(H).fill(0), leido = Array(H).fill(null);
-    const tick = setInterval(() => {
-      for (let rep = 0; rep < 12; rep++) {
-        const vivos = [...Array(H).keys()].filter(i => hechos[i] < INC);
-        if (!vivos.length) break;
-        if (gil) {
-          // con GIL: el cambio de hilo nunca cae entre leer y escribir -> incremento entero
-          const i = vivos[Math.floor(Math.random() * vivos.length)];
-          contador += 1; hechos[i]++;
-        } else {
-          // sin GIL: los hilos se intercalan entre la lectura y la escritura
-          const i = vivos[Math.floor(Math.random() * vivos.length)];
-          if (leido[i] === null) { leido[i] = contador; }           // LOAD
-          else { contador = leido[i] + 1; leido[i] = null; hechos[i]++; }  // STORE (puede pisar otra escritura)
-        }
-      }
-      for (let i = 0; i < H; i++) {
-        document.getElementById("ch" + i).style.width = (hechos[i] / INC * 100) + "%";
-        document.getElementById("cs" + i).textContent = hechos[i];
-      }
-      document.getElementById("cValor").textContent = contador;
-      const fin = hechos.every(h => h >= INC);
-      const perd = H * INC - contador;
-      document.getElementById("cPerdidos").innerHTML = fin
-        ? (perd ? `<span class="gil">Se han perdido ${perd} incrementos (${Math.round(perd / (H * INC) * 100)} %)</span>` : `<span class="ok">No se pierde ninguno</span>`)
-        : "";
-      if (fin) { clearInterval(tick); corriendo = false; }
-    }, 30);
-  };
+  const r = DATOS.carrera, es = n => n.toLocaleString("es-ES");
+  document.getElementById("realGil").textContent = es(r.conGil);
+  document.getElementById("realFt").textContent = es(r.sinGil) + "  (" + Math.round((1 - r.sinGil / r.esperado) * 100) + " % perdidos)";
+  document.getElementById("realLock").textContent = es(r.esperado);
 })();
 </script>
 </body>
