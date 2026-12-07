@@ -59,6 +59,8 @@
   .hito.clave .punto { background: var(--ft); border-color: var(--ft); }
   .hito b { display: block; font-size: clamp(.9rem, 1.3vw, 1.2rem); }
   .hito span { font-size: clamp(.75rem, 1.05vw, .98rem); color: var(--muted); }
+  .modo { background: rgba(255,255,255,.03); border: 1px solid var(--line, #2a3140); border-radius: 10px; padding: 1.4vh 1vw; }
+  .modo p { margin: .5vh 0; font-size: clamp(.9rem,1.3vw,1.2rem); } .modo .grande2 { font-size: .95rem; color: var(--text); }
   .paso { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; margin-top: 1.5vh; }
   .linea { font-family: var(--mono); font-size: clamp(.8rem, 1.15vw, 1.05rem); padding: .35em .6em; border-radius: 6px;
     background: #1d2330; color: #5b6475; margin: .3vh 0; transition: all .2s; }
@@ -205,23 +207,11 @@ const DATOS = {
     <div class="card"><h3 class="ft">Mutex de 1 byte</h3><p>Uno por lista/dict/set. Las <i>critical sections</i> sueltan cerrojos antes de bloquearse: sin interbloqueos (Coffman).</p></div>
   </div>
   <div class="card" style="margin-top:3vh">
-    <h3>Pruébalo: conteo de referencias sesgado</h3>
-    <div class="grid g2" style="align-items:center;margin-top:1vh">
-      <div>
-        <div class="fila">
-          <button id="brcDueno">Hilo dueño: Py_INCREF</button>
-          <button id="brcOtro">Otro hilo: Py_INCREF</button>
-          <button id="brcReset">Reiniciar</button>
-        </div>
-        <div class="log" id="brcLog"></div>
-      </div>
-      <div class="memoria" style="justify-content:center">
-        <div style="text-align:center"><p class="muted mono" style="font-size:.85rem;margin-bottom:1vh">ob_ref_local</p><span class="celda ok" id="brcLocal">1</span></div>
-        <span class="grande muted">+</span>
-        <div style="text-align:center"><p class="muted mono" style="font-size:.85rem;margin-bottom:1vh">ob_ref_shared</p><span class="celda" style="color:var(--warn)" id="brcShared">0</span></div>
-        <span class="grande muted">=</span>
-        <div style="text-align:center"><p class="muted mono" style="font-size:.85rem;margin-bottom:1vh">referencias</p><span class="celda" id="brcTotal">1</span></div>
-      </div>
+    <h3>¿Cuánto cuesta un <code>Py_INCREF</code>? Tres formas de contar referencias</h3>
+    <div class="grid g3" style="margin-top:1.5vh">
+      <div class="modo"><p class="muted">Con GIL (1992–hoy)</p><p class="mono grande2">ob_refcnt++</p><p>Suma normal. Es segura porque <b>el GIL</b> ya impide que dos hilos la hagan a la vez.</p><p><b style="color:#5cc28a">Rápido · sin paralelismo</b></p></div>
+      <div class="modo"><p class="muted">Gilectomy (2016)</p><p class="mono grande2">atómico ob_refcnt++</p><p><b>Todas</b> las sumas atómicas, aunque el objeto solo lo use un hilo.</p><p><b style="color:var(--gil, #e0604f)">Paralelo · mucho más lento con 1 hilo</b></p></div>
+      <div class="modo"><p class="muted">PEP 703 (2023)</p><p class="mono grande2">dueño: ob_ref_local++<br>otro: atómico ob_ref_shared++</p><p>La mayoría de objetos solo los toca el hilo que los creó: <b>casi siempre</b> suma normal.</p><p><b style="color:var(--ft, #4aa3df)">Paralelo · coste pequeño</b></p></div>
     </div>
   </div>
 </section>
@@ -452,26 +442,6 @@ reiniciar();
     k++; pintar();
   };
   document.getElementById("rcReset").onclick = reset;
-  reset();
-})();
-
-// ------------------------------------------------------------ conteo sesgado
-(function () {
-  let local, shared, log;
-  function pintar() {
-    document.getElementById("brcLocal").textContent = local;
-    document.getElementById("brcShared").textContent = shared;
-    document.getElementById("brcTotal").textContent = local + shared;
-    document.getElementById("brcLog").innerHTML = log.slice(-3).join("<br>");
-  }
-  function reset() { local = 1; shared = 0; log = ["Objeto creado por el hilo 1 (su dueño)."]; pintar(); }
-  document.getElementById("brcDueno").onclick = () => {
-    local++; log.push('dueño:  ob_ref_local++ <span class="tag rapido">sin atómicos · rápido</span>'); pintar();
-  };
-  document.getElementById("brcOtro").onclick = () => {
-    shared++; log.push('otro:   atomic_add(ob_ref_shared) <span class="tag lento">atómico · caro</span>'); pintar();
-  };
-  document.getElementById("brcReset").onclick = reset;
   reset();
 })();
 
