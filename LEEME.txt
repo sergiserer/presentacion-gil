@@ -1,0 +1,6 @@
+Presentación: Making the Global Interpreter Lock Optional in Python (PEP 703)
+Autor: Sergi Garcia · Programación Concurrente (DLSI, Universidad de Alicante)
+
+Versión en línea: https://sergiserer.github.io/presentacion_gil/
+
+Para verla sin internet: abrir index.html con cualquier navegador.
