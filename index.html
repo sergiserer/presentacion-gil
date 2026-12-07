@@ -59,6 +59,17 @@
   .hito.clave .punto { background: var(--ft); border-color: var(--ft); }
   .hito b { display: block; font-size: clamp(.9rem, 1.3vw, 1.2rem); }
   .hito span { font-size: clamp(.75rem, 1.05vw, .98rem); color: var(--muted); }
+  .paso { display: grid; grid-template-columns: 1fr 1fr; gap: 1vw; margin-top: 1.5vh; }
+  .linea { font-family: var(--mono); font-size: clamp(.8rem, 1.15vw, 1.05rem); padding: .35em .6em; border-radius: 6px;
+    background: #1d2330; color: #5b6475; margin: .3vh 0; transition: all .2s; }
+  .linea.hecha { color: var(--text); }
+  .linea.ahora { background: #2a3448; color: #fff; outline: 1px solid var(--ft); }
+  .memoria { display: flex; gap: 1vw; align-items: center; margin-top: 2vh; }
+  .celda { font-family: var(--mono); font-size: clamp(1.4rem, 3vw, 2.6rem); font-weight: 700; padding: .2em .6em;
+    border-radius: 10px; background: var(--panel); border: 1px solid var(--line); min-width: 3.2em; text-align: center; }
+  .log { font-family: var(--mono); font-size: .85rem; color: var(--muted); height: 9vh; overflow: hidden; margin-top: 1vh; }
+  .tag { display: inline-block; font-size: .75rem; padding: .15em .5em; border-radius: 5px; margin-left: .4em; }
+  .tag.rapido { background: #1f3b2c; color: var(--ok); } .tag.lento { background: #3e2a1c; color: var(--warn); }
   svg text { fill: var(--muted); font-family: "Segoe UI", system-ui, sans-serif; }
 </style>
 </head>
@@ -82,10 +93,15 @@ const DATOS = {
     { caso: "1 hilo calculando · 50 ms", conGil: 50.31, sinGil: 0.12 }
   ],
   carrera: { esperado: 1000000, conGil: 1000000, sinGil: 405829 },
+  extensionC: {                                // segundos: 32 bloques zlib vs contar primos en Python puro
+    hilos:  [1, 2],
+    zlibConGil: [0.60, 0.38], zlibSinGil: [0.64, 0.39],
+    pyConGil:   [0.28, 0.42], pySinGil:   [0.36, 0.19]
+  },
   unHilo: [                                    // coste con 1 hilo (mediana, s)
-    { prueba: "Funciones", conGil: 0.067, sinGil: 0.068 },
-    { prueba: "Listas",    conGil: 0.211, sinGil: 0.290 },
-    { prueba: "Diccionarios", conGil: 0.057, sinGil: 0.077 }
+    { prueba: "Funciones",    conGil: 0.0669, sinGil: 0.0681 },
+    { prueba: "Listas",       conGil: 0.2106, sinGil: 0.2897 },
+    { prueba: "Diccionarios", conGil: 0.0573, sinGil: 0.0766 }
   ]
 };
 </script>
@@ -109,7 +125,8 @@ const DATOS = {
         <li>Los hilos son reales (del sistema operativo)… pero hacen <b>cola</b>.</li>
         <li>Todo el intérprete es <b>una única sección crítica</b>.</li>
       </ul>
-      <p class="muted" style="margin-top:3vh">Hay concurrencia, pero no paralelismo.</p>
+      <p class="muted" style="margin-top:3vh">Hay <b style="color:var(--text)">concurrencia</b> (los hilos se intercalan), pero no <b style="color:var(--text)">paralelismo</b> (nunca ejecutan Python a la vez).</p>
+      <p class="muted" style="margin-top:1.5vh">Es un detalle de <b style="color:var(--text)">CPython</b>, no del lenguaje: Jython o IronPython no lo tienen.</p>
     </div>
     <div class="card" style="text-align:center">
       <div class="grande gil">1</div>
@@ -142,16 +159,23 @@ const DATOS = {
   <h2><span class="num">03</span>¿Por qué Python usa un GIL?</h2>
   <div class="grid g2">
     <div>
-      <p>Cada objeto lleva un <b>contador de referencias</b>:</p>
-<pre>Py_INCREF(obj):  obj-&gt;ob_refcnt++   <span class="muted">// leer-modificar-escribir</span>
-Py_DECREF(obj):  if (--obj-&gt;ob_refcnt == 0)
-                     liberar(obj)</pre>
-      <p style="margin-top:2vh">Dos hilos a la vez → <span class="gil">actualizaciones perdidas</span> → fugas o <i>use-after-free</i>.</p>
+      <p>Cada objeto lleva un <b>contador de referencias</b> <code>ob_refcnt</code>. Cuando llega a 0, se libera.</p>
+      <p style="margin-top:1.5vh"><code>ob_refcnt++</code> parece una instrucción, pero son <b>tres</b>:</p>
+      <div class="paso">
+        <div><p class="mono gil" style="font-size:.95rem">Hilo A</p><div id="ra"></div></div>
+        <div><p class="mono ft" style="font-size:.95rem">Hilo B</p><div id="rb"></div></div>
+      </div>
+      <div class="fila" style="margin-top:2vh">
+        <button id="rcPaso">Siguiente paso ▶</button><button id="rcReset">Reiniciar</button>
+      </div>
     </div>
-    <div class="grid" style="gap:1.5vh">
-      <div class="card"><h3>1992 · Guido van Rossum</h3><p>Un solo procesador: un cerrojo global era lo más simple.</p></div>
-      <div class="card"><h3>Barato con 1 hilo</h3><p>Sin atómicos en cada contador ni un cerrojo por objeto.</p></div>
-      <div class="card"><h3>Extensiones en C</h3><p>Miles de bibliotecas asumen que, con el GIL, nadie más toca los objetos.</p></div>
+    <div>
+      <div class="memoria"><span class="muted">ob_refcnt en memoria:</span><span class="celda" id="rcMem">1</span></div>
+      <p id="rcMsg" style="margin-top:2vh" class="muted">Dos hilos guardan a la vez una referencia al mismo objeto. Debería acabar en <b style="color:var(--text)">3</b>.</p>
+      <div class="grid" style="gap:1.2vh;margin-top:3vh">
+        <div class="card"><h3>Solución de 1992</h3><p>Un solo cerrojo global: simple y barato con un procesador.</p></div>
+        <div class="card"><h3>Extensiones en C</h3><p>Miles de bibliotecas asumen que, con el GIL, nadie más toca los objetos.</p></div>
+      </div>
     </div>
   </div>
 </section>
@@ -160,7 +184,7 @@ Py_DECREF(obj):  if (--obj-&gt;ob_refcnt == 0)
 <section class="slide">
   <h2><span class="num">04</span>¿Qué problemas trae?</h2>
   <div class="grid g2">
-    <div class="card"><h3 class="gil">Sin paralelismo</h3><p>8 hilos calculando tardan lo mismo (o más) que 1.</p></div>
+    <div class="card"><h3 class="gil">Sin paralelismo</h3><p>8 hilos calculando tardan lo mismo (o más) que 1. DeepMind: el GIL frenaba con &lt; 10 hilos cuando querían 50–100; reescribían en C++.</p></div>
     <div class="card"><h3 class="gil">Alternativas caras</h3><p><code>multiprocessing</code>: un intérprete por proceso, datos copiados con <i>pickle</i>, ~50 ms por proceso.</p></div>
     <div class="card"><h3 class="gil">Latencia (efecto convoy)</h3><p>Un hilo que debe responder espera el switch interval completo.</p></div>
     <div class="card"><h3 class="gil">Falsa seguridad</h3><p><code>contador += 1</code> es una carrera… pero con GIL casi nunca falla.</p></div>
@@ -180,24 +204,63 @@ Py_DECREF(obj):  if (--obj-&gt;ob_refcnt == 0)
     <div class="hito clave"><div class="punto"></div><b>2023</b><span>PEP 703 aceptada</span></div>
     <div class="hito clave"><div class="punto"></div><b>2025–26</b><span>3.14 soportado · 3.15 ABI estable</span></div>
   </div></div>
-  <p class="muted" style="margin-top:6vh">Lección: hacer atómico cada contador es correcto… pero lento (coherencia de caché).</p>
+  <div class="grid g2" style="margin-top:5vh">
+    <div class="card"><h3>Por qué fallaban</h3><p>Hacer atómico cada contador es correcto, pero lento: cada operación atómica obliga a la caché a coger la línea en exclusiva y <code>None</code> «rebota» entre núcleos.</p></div>
+    <div class="card"><h3>Qué cambió en 2021</h3><p>Sam Gross no intentó acelerar el caso con contención: diseñó todo para que el caso común <b>no necesite</b> sincronización.</p></div>
+  </div>
 </section>
 
 <!-- 7. PEP 703 -->
 <section class="slide">
   <h2><span class="num">06</span>La solución: PEP 703</h2>
-  <p class="muted" style="margin-bottom:3vh">Idea clave: <b style="color:var(--text)">que el caso común no pague sincronización</b>.</p>
+  <p class="muted" style="margin-bottom:3vh">Sam Gross (Meta, coautor de PyTorch). Idea clave: <b style="color:var(--text)">que el caso común no pague sincronización</b>.</p>
   <div class="grid g4">
-    <div class="card"><h3 class="ft">Conteo sesgado</h3><p>Contador local (sin atómicos) para el hilo dueño y uno compartido atómico para el resto.</p></div>
-    <div class="card"><h3 class="ft">Inmortales</h3><p><code>None</code>, <code>True</code>, enteros pequeños: su contador nunca cambia.</p></div>
-    <div class="card"><h3 class="ft">Lecturas sin cerrojo</h3><p>Lectura optimista + QSBR (familia de RCU) para liberar memoria con seguridad.</p></div>
-    <div class="card"><h3 class="ft">Mutex de 1 byte</h3><p>Uno por lista/dict/set, con <i>critical sections</i> que evitan interbloqueos.</p></div>
+    <div class="card"><h3 class="ft">Conteo sesgado</h3><p>Cada objeto tiene un hilo dueño. El dueño usa un contador local sin atómicos; el resto, uno compartido atómico.</p></div>
+    <div class="card"><h3 class="ft">Inmortales</h3><p><code>None</code>, <code>True</code>, enteros pequeños: su contador nunca cambia, así que no hay contención.</p></div>
+    <div class="card"><h3 class="ft">Lecturas sin cerrojo</h3><p><code>lista[i]</code> no bloquea: lectura optimista + QSBR (familia de RCU) para liberar memoria con seguridad.</p></div>
+    <div class="card"><h3 class="ft">Mutex de 1 byte</h3><p>Uno por lista/dict/set. Las <i>critical sections</i> sueltan cerrojos antes de bloquearse: sin interbloqueos (Coffman).</p></div>
   </div>
+  <div class="card" style="margin-top:3vh">
+    <h3>Pruébalo: conteo de referencias sesgado</h3>
+    <div class="grid g2" style="align-items:center;margin-top:1vh">
+      <div>
+        <div class="fila">
+          <button id="brcDueno">Hilo dueño: Py_INCREF</button>
+          <button id="brcOtro">Otro hilo: Py_INCREF</button>
+          <button id="brcReset">Reiniciar</button>
+        </div>
+        <div class="log" id="brcLog"></div>
+      </div>
+      <div class="memoria" style="justify-content:center">
+        <div style="text-align:center"><p class="muted mono" style="font-size:.85rem;margin-bottom:1vh">ob_ref_local</p><span class="celda ok" id="brcLocal">1</span></div>
+        <span class="grande muted">+</span>
+        <div style="text-align:center"><p class="muted mono" style="font-size:.85rem;margin-bottom:1vh">ob_ref_shared</p><span class="celda" style="color:var(--warn)" id="brcShared">0</span></div>
+        <span class="grande muted">=</span>
+        <div style="text-align:center"><p class="muted mono" style="font-size:.85rem;margin-bottom:1vh">referencias</p><span class="celda" id="brcTotal">1</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7b. Estado actual -->
+<section class="slide">
+  <h2><span class="num">07</span>¿Dónde estamos? (diciembre 2026)</h2>
+  <div class="grid g4">
+    <div class="card"><h3>Python 3.13 · 2024</h3><p><b class="gil">Fase I</b>: experimental. Se instala aparte como <code>python3.13t</code>. ~40 % más lento con 1 hilo.</p></div>
+    <div class="card"><h3>PEP 779 · 2025</h3><p>Requisitos para dejar de ser experimental: ≤ 10 % más lento con 1 hilo y &lt; 15 % de memoria extra.</p></div>
+    <div class="card"><h3>Python 3.14 · 2025</h3><p><b class="ft">Fase II</b>: soporte oficial, todavía opcional. 5–10 % más lento con 1 hilo.</p></div>
+    <div class="card"><h3>Python 3.15 · 2026</h3><p>ABI estable <code>abi3t</code>: la misma extensión compilada sirve con y sin GIL.</p></div>
+  </div>
+  <div class="grid g2" style="margin-top:3vh">
+    <div class="card"><h3>Cómo usarlo</h3><p>Instalador de python.org → «free-threaded binaries» → <code>py -3.14t</code>. Comprobar con <code>sys._is_gil_enabled()</code>.</p></div>
+    <div class="card"><h3 class="warn" style="color:var(--warn)">Cuidado</h3><p>Si importas una extensión en C que no declara <code>Py_mod_gil</code>, el GIL <b>se vuelve a activar</b> para todo el programa.</p></div>
+  </div>
+  <p class="muted" style="margin-top:3vh">Fase III (sin GIL por defecto): sin fecha todavía.</p>
 </section>
 
 <!-- 8. Demo velocidad -->
 <section class="slide">
-  <h2><span class="num">07</span>Demo · ¿Cuánto más rápido?</h2>
+  <h2><span class="num">08</span>Demo · ¿Cuánto más rápido?</h2>
   <p class="muted" id="velEquipo" style="margin-bottom:1vh"></p>
   <div class="grid g2" style="align-items:center">
     <svg id="grafVel" viewBox="0 0 520 330"></svg>
@@ -205,9 +268,33 @@ Py_DECREF(obj):  if (--obj-&gt;ob_refcnt == 0)
   </div>
 </section>
 
+<!-- 8b. Demo coste un hilo -->
+<section class="slide">
+  <h2><span class="num">09</span>Demo · El precio con un solo hilo</h2>
+  <p class="muted" style="margin-bottom:2vh">Mismo código, sin hilos. ¿Cuánto cuesta quitar el GIL? (mediana de 8 ejecuciones)</p>
+  <div id="costeBarras"></div>
+  <div class="grid g2" style="margin-top:3vh">
+    <div class="card"><h3>Funciones: casi gratis</h3><p>Sin listas ni diccionarios no hay cerrojos ni lecturas atómicas.</p></div>
+    <div class="card"><h3>Listas y dicts: +34–38 %</h3><p>Cada acceso usa la lectura atómica y el mutex del objeto. Media oficial: 1–8 %.</p></div>
+  </div>
+</section>
+
+<!-- 8c. Demo extensiones C -->
+<section class="slide">
+  <h2><span class="num">10</span>Demo · Código en C que suelta el GIL</h2>
+  <p class="muted" style="margin-bottom:1vh">Comprimir con <code>zlib</code> (C, llama a <code>Py_BEGIN_ALLOW_THREADS</code>) frente a contar primos en Python puro. Velocidad de 2 hilos respecto a 1.</p>
+  <div class="grid g2" style="align-items:center">
+    <svg id="grafExt" viewBox="0 0 520 300"></svg>
+    <div>
+      <div class="card"><h3>Con GIL</h3><p><b>zlib escala</b>: mientras comprime no ejecuta bytecode y suelta el GIL. <b class="gil">Python puro no</b>: con 2 hilos va incluso más lento.</p></div>
+      <div class="card" style="margin-top:1.5vh"><h3>Sin GIL</h3><p>Escalan los dos. Por eso NumPy o Pillow ya aprovechaban varios núcleos antes de la PEP 703.</p></div>
+    </div>
+  </div>
+</section>
+
 <!-- 9. Demo latencia -->
 <section class="slide">
-  <h2><span class="num">08</span>Demo · Latencia</h2>
+  <h2><span class="num">11</span>Demo · Latencia</h2>
   <p class="muted" style="margin-bottom:2vh">Un hilo duerme 1 ms mientras otro calcula. ¿Cuánto tarda en volver?</p>
   <div id="latBarras"></div>
   <p style="margin-top:3vh">Con GIL el retraso <b class="gil">= switch interval</b>. Sin GIL, siempre <b class="ft">0,12 ms</b>.</p>
@@ -215,7 +302,7 @@ Py_DECREF(obj):  if (--obj-&gt;ob_refcnt == 0)
 
 <!-- 10. Demo carrera -->
 <section class="slide">
-  <h2><span class="num">09</span>Demo · <code>contador += 1</code></h2>
+  <h2><span class="num">12</span>Demo · <code>contador += 1</code></h2>
   <div class="grid g2">
     <div>
       <div class="fila">
@@ -353,6 +440,94 @@ reiniciar();
       <p style="margin-top:1vh"><span class="gil">Con GIL:</span> ${fmt(v.conGil[i])} s · ×${fmt(sG[i])}</p>
       <p><span class="ft">Sin GIL:</span> ${fmt(v.sinGil[i])} s · ×${fmt(sF[i])}</p></div>
     <p class="muted" style="margin-top:2vh">Velocidad relativa a 1 hilo con GIL. Con GIL, más hilos no ayudan: siguen haciendo cola.</p>`;
+})();
+
+// ------------------------------------------------------------ carrera en ob_refcnt
+(function () {
+  // intercalado que pierde una actualización: A lee, B lee, A suma, B suma, A escribe, B escribe
+  const pasos = [["A", 0], ["B", 0], ["A", 1], ["B", 1], ["A", 2], ["B", 2]];
+  const txt = ["LOAD  r = ob_refcnt", "ADD   r = r + 1", "STORE ob_refcnt = r"];
+  let k, mem, reg;
+  function pintar() {
+    ["A", "B"].forEach(h => {
+      const hechos = pasos.slice(0, k).filter(p => p[0] === h).length;
+      const sig = k < pasos.length && pasos[k][0] === h ? pasos[k][1] : -1;
+      document.getElementById(h === "A" ? "ra" : "rb").innerHTML = txt.map((t, i) =>
+        `<div class="linea ${i < hechos ? "hecha" : ""} ${i === sig ? "ahora" : ""}">${t}${i < hechos && i < 2 ? `  <span class="muted">(r=${reg[h]})</span>` : ""}</div>`).join("");
+    });
+    document.getElementById("rcMem").textContent = mem;
+    const msg = document.getElementById("rcMsg");
+    if (k === pasos.length) msg.innerHTML = `<span class="gil">Resultado: ${mem}, debería ser 3.</span> Se ha perdido una referencia: cuando el contador llegue a 0, el objeto se liberará <b>mientras alguien lo usa</b> (use-after-free). El GIL evita que esto ocurra.`;
+    else msg.innerHTML = 'Dos hilos guardan a la vez una referencia al mismo objeto. Debería acabar en <b style="color:var(--text)">3</b>.';
+  }
+  function reset() { k = 0; mem = 1; reg = { A: null, B: null }; pintar(); }
+  document.getElementById("rcPaso").onclick = () => {
+    if (k >= pasos.length) return;
+    const [h, op] = pasos[k];
+    if (op === 0) reg[h] = mem; else if (op === 1) reg[h] += 1; else mem = reg[h];
+    k++; pintar();
+  };
+  document.getElementById("rcReset").onclick = reset;
+  reset();
+})();
+
+// ------------------------------------------------------------ conteo sesgado
+(function () {
+  let local, shared, log;
+  function pintar() {
+    document.getElementById("brcLocal").textContent = local;
+    document.getElementById("brcShared").textContent = shared;
+    document.getElementById("brcTotal").textContent = local + shared;
+    document.getElementById("brcLog").innerHTML = log.slice(-3).join("<br>");
+  }
+  function reset() { local = 1; shared = 0; log = ["Objeto creado por el hilo 1 (su dueño)."]; pintar(); }
+  document.getElementById("brcDueno").onclick = () => {
+    local++; log.push('dueño:  ob_ref_local++ <span class="tag rapido">sin atómicos · rápido</span>'); pintar();
+  };
+  document.getElementById("brcOtro").onclick = () => {
+    shared++; log.push('otro:   atomic_add(ob_ref_shared) <span class="tag lento">atómico · caro</span>'); pintar();
+  };
+  document.getElementById("brcReset").onclick = reset;
+  reset();
+})();
+
+// ------------------------------------------------------------ coste un hilo
+(function () {
+  const cont = document.getElementById("costeBarras");
+  const max = Math.max(...DATOS.unHilo.map(u => Math.max(u.conGil, u.sinGil)));
+  DATOS.unHilo.forEach(u => {
+    const dif = Math.round((u.sinGil / u.conGil - 1) * 100);
+    cont.insertAdjacentHTML("beforeend", `
+      <p style="margin-top:1.5vh">${u.prueba} <span class="${dif > 10 ? "gil" : "ok"} mono">${dif >= 0 ? "+" : ""}${dif} %</span></p>
+      <div class="carril"><span class="gil">Con GIL</span><div class="barra"><div style="width:${u.conGil / max * 100}%;background:var(--gil)"></div></div><span class="mono">${fmt(u.conGil, 3)} s</span></div>
+      <div class="carril"><span class="ft">Sin GIL</span><div class="barra"><div style="width:${u.sinGil / max * 100}%;background:var(--ft)"></div></div><span class="mono">${fmt(u.sinGil, 3)} s</span></div>`);
+  });
+})();
+
+// ------------------------------------------------------------ extensiones C
+(function () {
+  const e = DATOS.extensionC, i = e.hilos.length - 1, svg = document.getElementById("grafExt");
+  const grupos = [
+    ["zlib (C)", e.zlibConGil[0] / e.zlibConGil[i], e.zlibSinGil[0] / e.zlibSinGil[i]],
+    ["Python puro", e.pyConGil[0] / e.pyConGil[i], e.pySinGil[0] / e.pySinGil[i]]
+  ];
+  const max = Math.max(2, ...grupos.flatMap(g => [g[1], g[2]])) * 1.1;
+  const Y = v => 250 - v / max * 220;
+  let out = "";
+  for (let k = 0; k <= Math.floor(max); k++)
+    out += `<line x1="50" x2="500" y1="${Y(k)}" y2="${Y(k)}" stroke="#2a3140"/><text x="42" y="${Y(k) + 4}" text-anchor="end" font-size="12">×${k}</text>`;
+  out += `<line x1="50" x2="500" y1="${Y(1)}" y2="${Y(1)}" stroke="#9aa3b2" stroke-dasharray="4 4"/><text x="54" y="${Y(1) - 6}" font-size="11">igual que 1 hilo</text>`;
+  grupos.forEach((g, j) => {
+    const x0 = 90 + j * 210;
+    [[g[1], "#e0604f", "con GIL"], [g[2], "#4aa3df", "sin GIL"]].forEach(([v, c, lab], b) => {
+      const x = x0 + b * 75;
+      out += `<rect x="${x}" y="${Y(v)}" width="60" height="${250 - Y(v)}" rx="6" fill="${c}"><title>${g[0]} ${lab}: ×${fmt(v)}</title></rect>
+              <text x="${x + 30}" y="${Y(v) - 8}" text-anchor="middle" font-size="14" style="fill:#e7eaf0">×${fmt(v)}</text>
+              <text x="${x + 30}" y="268" text-anchor="middle" font-size="11">${lab}</text>`;
+    });
+    out += `<text x="${x0 + 67}" y="290" text-anchor="middle" font-size="14" style="fill:#e7eaf0">${g[0]}</text>`;
+  });
+  svg.innerHTML = out;
 })();
 
 // ------------------------------------------------------------ latencia
