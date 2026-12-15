@@ -126,10 +126,10 @@ const DATOS = {
 <!-- 3. ¿Cómo funciona? (animación) -->
 <section class="slide">
   <h2><span class="num">02</span>¿Cómo funciona?</h2>
-  <p class="muted">4 hilos con el mismo trabajo, ejecutándose a la vez en los dos casos. <span style="font-size:.85em">(El lado con GIL va a cámara rápida ×3; los tiempos son los simulados.)</span></p>
+  <p class="muted">4 hilos con el mismo trabajo, ejecutándose a la vez en los dos casos. <span style="font-size:.85em">(Animación esquemática: el lado con GIL va acelerado ×3 para no hacer esperar.)</span></p>
   <div class="grid g2" style="margin-top:1.5vh">
-    <div class="card"><h3 class="gil">Con GIL · concurrencia</h3><p class="muted" style="font-size:.9em">El GIL pasa de hilo en hilo cada 5 ms. Solo avanza quien lo tiene.</p><div id="carrilesG"></div><p class="mono muted" id="tiempoG">0 ms</p></div>
-    <div class="card"><h3 class="ft">Sin GIL · paralelismo</h3><p class="muted" style="font-size:.9em">Cada hilo en su propio núcleo: todos avanzan a la vez.</p><div id="carrilesF"></div><p class="mono muted" id="tiempoF">0 ms</p></div>
+    <div class="card"><h3 class="gil">Con GIL · concurrencia</h3><p class="muted" style="font-size:.9em">El GIL pasa de hilo en hilo cada 5 ms. Solo avanza quien lo tiene.</p><div id="carrilesG"></div><p class="mono muted" id="tiempoG">ejecutando…</p></div>
+    <div class="card"><h3 class="ft">Sin GIL · paralelismo</h3><p class="muted" style="font-size:.9em">Cada hilo en su propio núcleo: todos avanzan a la vez.</p><div id="carrilesF"></div><p class="mono muted" id="tiempoF">ejecutando…</p></div>
   </div>
   <div class="grid g2" style="margin-top:2vh">
     <div class="card"><h3>Lo suelta voluntariamente</h3><p>Antes de E/S (<code>read</code>, <code>sleep</code>) o en código C con <code>Py_BEGIN_ALLOW_THREADS</code> (NumPy, zlib…).</p></div>
@@ -353,8 +353,8 @@ const N_HILOS = 4, colores = ["#e0604f", "#f0b85a", "#5cc28a", "#4aa3df"];
   const pintaTodo = () => {
     const finG = pg.every(v => v >= 100), finF = pf.every(v => v >= 100);
     pinta("g", pg, finG ? -1 : dueño); pinta("f", pf, -1);
-    document.getElementById("tiempoG").textContent = (finG ? "✓ terminado en " : "") + Math.round(tg) + " ms";
-    document.getElementById("tiempoF").textContent = (finF ? "✓ terminado en " : "") + Math.round(tf) + " ms";
+    document.getElementById("tiempoG").textContent = finG ? "✓ terminado · 4 veces más tiempo de ejecución" : "ejecutando…";
+    document.getElementById("tiempoF").textContent = finF ? "✓ terminado · tiempo de referencia (1×)" : "ejecutando…";
   };
   window.reiniciarGil = reinicio;
   reinicio();
