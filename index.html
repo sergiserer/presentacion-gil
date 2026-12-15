@@ -425,7 +425,7 @@ const N_HILOS = 4, colores = ["#e0604f", "#f0b85a", "#5cc28a", "#4aa3df"];
     if (k === pasos.length) msg.innerHTML = `<span class="gil">Resultado: ${mem}, debería ser 3.</span> Cuando el contador llegue a 0, el objeto se liberará <b>mientras alguien lo usa</b> (use-after-free). El GIL evita que esto ocurra.`;
     else msg.innerHTML = 'Dos hilos guardan a la vez una referencia al mismo objeto. Debería acabar en <b style="color:var(--text)">3</b>.';
   }
-  // Animación automática: un paso cada 1,4 s; al terminar espera 5 s y repite.
+  // Animación automática: un paso cada 1,4 s; al terminar se queda fija. Se reinicia al volver a entrar.
   let espera;
   function reset() { k = 0; mem = 1; reg = { A: null, B: null }; vals = { A: [], B: [] }; espera = 2; pintar(); }
   function avanzar() {
@@ -439,8 +439,7 @@ const N_HILOS = 4, colores = ["#e0604f", "#f0b85a", "#5cc28a", "#4aa3df"];
   setInterval(() => {
     if (!slides[actual].querySelector("#ra")) return;        // solo con la diapositiva visible
     if (espera > 0) { espera--; return; }
-    if (k < pasos.length) { avanzar(); if (k === pasos.length) espera = 4; }
-    else reset();
+    if (k < pasos.length) avanzar();      // al terminar se queda quieta hasta volver a entrar
   }, 1400);
 })();
 
