@@ -320,6 +320,7 @@ function mostrar(i) {
   document.getElementById("progreso").style.width = ((actual + 1) / slides.length * 100) + "%";
   document.getElementById("contador").textContent = (actual + 1) + " / " + slides.length;
   history.replaceState(null, "", "#" + (actual + 1));
+  if (slides[actual].querySelector("#carrilesG") && window.reiniciarGil) window.reiniciarGil();
 }
 document.addEventListener("keydown", e => {
   if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); mostrar(actual + 1); }
@@ -342,6 +343,7 @@ const N_HILOS = 4, colores = ["#e0604f", "#f0b85a", "#5cc28a", "#4aa3df"];
   let pg, pf, dueño, t, tf, pausa;
   const reinicio = () => { pg = Array(N_HILOS).fill(0); pf = Array(N_HILOS).fill(0); dueño = 0; t = 0; tf = null; pausa = 0; };
   reinicio();
+  window.reiniciarGil = reinicio;
   const pinta = (p, arr, lk) => arr.forEach((v, i) => {
     document.getElementById(p + "bar" + i).style.width = v + "%";
     document.getElementById(p + "st" + i).textContent = Math.round(v) + " %";
