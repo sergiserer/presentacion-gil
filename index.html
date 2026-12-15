@@ -126,7 +126,7 @@ const DATOS = {
 <!-- 3. ¿Cómo funciona? (animación) -->
 <section class="slide">
   <h2><span class="num">02</span>¿Cómo funciona?</h2>
-  <p class="muted">4 hilos con el mismo trabajo, ejecutándose a la vez en los dos casos.</p>
+  <p class="muted">4 hilos con el mismo trabajo, ejecutándose a la vez en los dos casos. <span style="font-size:.85em">(El lado con GIL va a cámara rápida ×3; los tiempos son los simulados.)</span></p>
   <div class="grid g2" style="margin-top:1.5vh">
     <div class="card"><h3 class="gil">Con GIL · concurrencia</h3><p class="muted" style="font-size:.9em">El GIL pasa de hilo en hilo cada 5 ms. Solo avanza quien lo tiene.</p><div id="carrilesG"></div><p class="mono muted" id="tiempoG">0 ms</p></div>
     <div class="card"><h3 class="ft">Sin GIL · paralelismo</h3><p class="muted" style="font-size:.9em">Cada hilo en su propio núcleo: todos avanzan a la vez.</p><div id="carrilesF"></div><p class="mono muted" id="tiempoF">0 ms</p></div>
@@ -334,33 +334,42 @@ mostrar((parseInt(location.hash.slice(1)) || 1) - 1);
 const fmt = (x, d = 2) => x.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
 
 // ------------------------------------------------------------ animación GIL (automática)
+// Solo corre con la diapositiva visible y empieza de cero al entrar.
+// Sin GIL: 100 ms simulados en ~3 s. Con GIL: 400 ms simulados en ~4 s (cámara rápida ×3).
 const N_HILOS = 4, colores = ["#e0604f", "#f0b85a", "#5cc28a", "#4aa3df"];
 (function () {
   const carriles = (id, p) => { document.getElementById(id).innerHTML = [...Array(N_HILOS)].map((_, i) =>
     `<div class="carril" style="grid-template-columns:7.5em 1fr 3.5em"><span class="mono">Hilo ${i + 1}<span class="candado" id="${p}lk${i}" style="visibility:hidden">GIL</span></span>
      <div class="barra"><div id="${p}bar${i}" style="background:${colores[i]}"></div></div><span class="estado" id="${p}st${i}">0 %</span></div>`).join(""); };
   carriles("carrilesG", "g"); carriles("carrilesF", "f");
-  let pg, pf, dueño, t, tf, pausa;
-  const reinicio = () => { pg = Array(N_HILOS).fill(0); pf = Array(N_HILOS).fill(0); dueño = 0; t = 0; tf = null; pausa = 0; };
-  reinicio();
-  window.reiniciarGil = reinicio;
+  const PASO_F = 4 / 3, PASOS_G = 4;   // ms simulados por fotograma (40 ms reales)
+  let pg, pf, dueño, tg, tf, pausa;
+  const reinicio = () => { pg = Array(N_HILOS).fill(0); pf = Array(N_HILOS).fill(0); dueño = 0; tg = 0; tf = 0; pausa = 0; pintaTodo(); };
   const pinta = (p, arr, lk) => arr.forEach((v, i) => {
     document.getElementById(p + "bar" + i).style.width = v + "%";
     document.getElementById(p + "st" + i).textContent = Math.round(v) + " %";
     document.getElementById(p + "lk" + i).style.visibility = lk === i ? "visible" : "hidden";
   });
-  setInterval(() => {
-    if (pausa > 0) { if (--pausa === 0) reinicio(); return; }
-    t += 1;                                             // 1 tick = 1 ms simulado
-    if (t % 5 === 0) dueño = (dueño + 1) % N_HILOS;     // switch interval = 5 ms
-    pg[dueño] = Math.min(100, pg[dueño] + 1.0);
-    if (tf === null) { pf = pf.map(v => Math.min(100, v + 1.0)); if (pf.every(v => v >= 100)) tf = t; }
-    const finG = pg.every(v => v >= 100);
+  const pintaTodo = () => {
+    const finG = pg.every(v => v >= 100), finF = pf.every(v => v >= 100);
     pinta("g", pg, finG ? -1 : dueño); pinta("f", pf, -1);
-    document.getElementById("tiempoG").textContent = finG ? `✓ terminado en ${t} ms` : `${t} ms`;
-    document.getElementById("tiempoF").textContent = tf !== null ? `✓ terminado en ${tf} ms` : `${t} ms`;
-    if (finG) pausa = 50;                              // ~3 s quieto y vuelve a empezar
-  }, 60);
+    document.getElementById("tiempoG").textContent = (finG ? "✓ terminado en " : "") + Math.round(tg) + " ms";
+    document.getElementById("tiempoF").textContent = (finF ? "✓ terminado en " : "") + Math.round(tf) + " ms";
+  };
+  window.reiniciarGil = reinicio;
+  reinicio();
+  setInterval(() => {
+    if (!slides[actual].querySelector("#carrilesG")) return;     // solo con la diapositiva visible
+    if (pausa > 0) { if (--pausa === 0) reinicio(); return; }
+    for (let k = 0; k < PASOS_G && !pg.every(v => v >= 100); k++) {
+      tg += 1;
+      if (tg % 5 === 0) dueño = (dueño + 1) % N_HILOS;            // switch interval = 5 ms
+      pg[dueño] = Math.min(100, pg[dueño] + 1);
+    }
+    if (!pf.every(v => v >= 100)) { tf = Math.min(100, tf + PASO_F); pf = pf.map(() => tf); }
+    pintaTodo();
+    if (pg.every(v => v >= 100) && pf.every(v => v >= 100)) pausa = 60;   // 2,4 s quieto y repite
+  }, 40);
 })();
 
 // ------------------------------------------------------------ gráfica velocidad
