@@ -126,14 +126,11 @@ const DATOS = {
 <!-- 3. ¿Cómo funciona? (animación) -->
 <section class="slide">
   <h2><span class="num">02</span>¿Cómo funciona?</h2>
-  <div class="fila">
-    <button id="bGil" class="on-gil">Con GIL</button>
-    <button id="bFt">Sin GIL</button>
-    <button id="bReset">Reiniciar</button>
-    <span class="muted" id="explica">El GIL pasa de hilo en hilo cada <b>5 ms</b> (switch interval). Solo avanza quien lo tiene.</span>
+  <p class="muted">4 hilos con el mismo trabajo, ejecutándose a la vez en los dos casos.</p>
+  <div class="grid g2" style="margin-top:1.5vh">
+    <div class="card"><h3 class="gil">Con GIL · concurrencia</h3><p class="muted" style="font-size:.9em">El GIL pasa de hilo en hilo cada 5 ms. Solo avanza quien lo tiene.</p><div id="carrilesG"></div><p class="mono muted" id="tiempoG">0 ms</p></div>
+    <div class="card"><h3 class="ft">Sin GIL · paralelismo</h3><p class="muted" style="font-size:.9em">Cada hilo en su propio núcleo: todos avanzan a la vez.</p><div id="carrilesF"></div><p class="mono muted" id="tiempoF">0 ms</p></div>
   </div>
-  <div id="carriles"></div>
-  <p class="muted" style="margin-top:2vh" id="tiempoAnim">Tiempo: 0 ms</p>
   <div class="grid g2" style="margin-top:2vh">
     <div class="card"><h3>Lo suelta voluntariamente</h3><p>Antes de E/S (<code>read</code>, <code>sleep</code>) o en código C con <code>Py_BEGIN_ALLOW_THREADS</code> (NumPy, zlib…).</p></div>
     <div class="card"><h3>Se lo quitan</h3><p>Otro hilo espera 5 ms, activa <code>gil_drop_request</code> y el propietario lo suelta.</p></div>
@@ -335,54 +332,34 @@ mostrar((parseInt(location.hash.slice(1)) || 1) - 1);
 
 const fmt = (x, d = 2) => x.toLocaleString("es-ES", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-// ------------------------------------------------------------ animación GIL
+// ------------------------------------------------------------ animación GIL (automática)
 const N_HILOS = 4, colores = ["#e0604f", "#f0b85a", "#5cc28a", "#4aa3df"];
-let modoGil = true, progreso = [], dueño = 0, t = 0, timer = null;
-const carriles = document.getElementById("carriles");
-function pintarCarriles() {
-  carriles.innerHTML = "";
-  for (let i = 0; i < N_HILOS; i++) {
-    carriles.insertAdjacentHTML("beforeend",
-      `<div class="carril"><span class="mono">Hilo ${i + 1}<span class="candado" id="lk${i}" style="visibility:hidden">GIL</span></span>
-       <div class="barra"><div id="bar${i}" style="background:${colores[i]}"></div></div>
-       <span class="estado" id="st${i}">0 %</span></div>`);
-  }
-}
-function reiniciar() {
-  progreso = Array(N_HILOS).fill(0); dueño = 0; t = 0;
-  pintarCarriles();
-  clearInterval(timer);
-  timer = setInterval(paso, 60);
-}
-function paso() {
-  t += 1;                                        // 1 tick = 1 ms simulado
-  if (modoGil) {
-    if (t % 5 === 0) dueño = (dueño + 1) % N_HILOS;   // switch interval = 5 ms
-    progreso[dueño] = Math.min(100, progreso[dueño] + 1.2);
-  } else {
-    for (let i = 0; i < N_HILOS; i++) progreso[i] = Math.min(100, progreso[i] + 1.1);
-  }
-  for (let i = 0; i < N_HILOS; i++) {
-    document.getElementById("bar" + i).style.width = progreso[i] + "%";
-    document.getElementById("st" + i).textContent = Math.round(progreso[i]) + " %";
-    document.getElementById("lk" + i).style.visibility = (modoGil && i === dueño) ? "visible" : "hidden";
-  }
-  document.getElementById("tiempoAnim").textContent = "Tiempo simulado: " + t + " ms";
-  if (progreso.every(p => p >= 100)) clearInterval(timer);
-}
-function ponerModo(gil) {
-  modoGil = gil;
-  document.getElementById("bGil").className = gil ? "on-gil" : "";
-  document.getElementById("bFt").className = gil ? "" : "on-ft";
-  document.getElementById("explica").innerHTML = gil
-    ? "El GIL pasa de hilo en hilo cada <b>5 ms</b> (switch interval). Solo avanza quien lo tiene."
-    : "Sin GIL, cada hilo corre en su propio núcleo: <b>todos avanzan a la vez</b>.";
-  reiniciar();
-}
-document.getElementById("bGil").onclick = () => ponerModo(true);
-document.getElementById("bFt").onclick = () => ponerModo(false);
-document.getElementById("bReset").onclick = reiniciar;
-reiniciar();
+(function () {
+  const carriles = (id, p) => { document.getElementById(id).innerHTML = [...Array(N_HILOS)].map((_, i) =>
+    `<div class="carril" style="grid-template-columns:7.5em 1fr 3.5em"><span class="mono">Hilo ${i + 1}<span class="candado" id="${p}lk${i}" style="visibility:hidden">GIL</span></span>
+     <div class="barra"><div id="${p}bar${i}" style="background:${colores[i]}"></div></div><span class="estado" id="${p}st${i}">0 %</span></div>`).join(""); };
+  carriles("carrilesG", "g"); carriles("carrilesF", "f");
+  let pg, pf, dueño, t, tf, pausa;
+  const reinicio = () => { pg = Array(N_HILOS).fill(0); pf = Array(N_HILOS).fill(0); dueño = 0; t = 0; tf = null; pausa = 0; };
+  reinicio();
+  const pinta = (p, arr, lk) => arr.forEach((v, i) => {
+    document.getElementById(p + "bar" + i).style.width = v + "%";
+    document.getElementById(p + "st" + i).textContent = Math.round(v) + " %";
+    document.getElementById(p + "lk" + i).style.visibility = lk === i ? "visible" : "hidden";
+  });
+  setInterval(() => {
+    if (pausa > 0) { if (--pausa === 0) reinicio(); return; }
+    t += 1;                                             // 1 tick = 1 ms simulado
+    if (t % 5 === 0) dueño = (dueño + 1) % N_HILOS;     // switch interval = 5 ms
+    pg[dueño] = Math.min(100, pg[dueño] + 1.0);
+    if (tf === null) { pf = pf.map(v => Math.min(100, v + 1.0)); if (pf.every(v => v >= 100)) tf = t; }
+    const finG = pg.every(v => v >= 100);
+    pinta("g", pg, finG ? -1 : dueño); pinta("f", pf, -1);
+    document.getElementById("tiempoG").textContent = finG ? `✓ terminado en ${t} ms` : `${t} ms`;
+    document.getElementById("tiempoF").textContent = tf !== null ? `✓ terminado en ${tf} ms` : `${t} ms`;
+    if (finG) pausa = 50;                              // ~3 s quieto y vuelve a empezar
+  }, 60);
+})();
 
 // ------------------------------------------------------------ gráfica velocidad
 (function () {
